@@ -38,6 +38,11 @@ def _card_scenarios(version, card, evidence):
     return (base, *unopened_faces)
 
 
+def _pending_submission(db, attempt_id):
+    from review.submissions import pending_for_attempt
+    return pending_for_attempt(db, attempt_id)
+
+
 def request_clue(db, attempt_id, clue_id, request_id, desk_url):
     request_id = identifier(request_id, '请求号')
     clue_id = identifier(clue_id, '提示号')
@@ -53,6 +58,8 @@ def request_clue(db, attempt_id, clue_id, request_id, desk_url):
             if prior is not None:
                 record_refusal(db, attempt_id, request_id, 'sealed')
             return ClueDecision('rejected', 'sealed')
+        if _pending_submission(db, attempt_id) is not None:
+            return ClueDecision('pending', 'submission_pending')
         version = load_exercise(db, attempt.version_id)
         clue = version.find_clue(clue_id)
         if prior is None:

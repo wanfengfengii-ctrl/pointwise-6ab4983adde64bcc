@@ -1,6 +1,7 @@
 from common import DomainError, identifier, write_transaction
 from desk.card import get_card, set_terminal
 from desk.outcomes import ActionReceipt, CardStatus, replay_action, save_action
+from desk.review_lock import is_sealed
 
 
 def reveal_face(db, card_id, action_id, face):
@@ -13,6 +14,8 @@ def reveal_face(db, card_id, action_id, face):
             if face not in card.faces:
                 raise DomainError('unknown_face', '没有所选卡面')
             if card.state == 'open':
+                if is_sealed(db, card_id):
+                    raise DomainError('review_locked', '卡片已被核对交件锁定，不能首次揭面', 409)
                 card = set_terminal(db, card, 'revealed', face, action_id)
                 receipt = ActionReceipt(action_id, 'reveal', face, CardStatus.from_card(card),
                                         card.faces[face]['body'])
@@ -22,3 +25,4 @@ def reveal_face(db, card_id, action_id, face):
     if receipt.outcome is None:
         raise DomainError('card_closed', '卡片已有终局，本动作未揭面', 409)
     return receipt
+

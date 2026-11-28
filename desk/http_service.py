@@ -6,6 +6,7 @@ from desk.card import initialize_cards, load_card
 from desk.outcomes import initialize_actions, read_card_status
 from desk.return_card import return_unopened
 from desk.reveal import reveal_face
+from desk.review_lock import initialize_review_locks, lock_review, release_review
 
 
 class DeskRequestHandler(RequestHandler):
@@ -16,6 +17,18 @@ class DeskRequestHandler(RequestHandler):
         if self.command == 'POST' and path == '/load':
             card = load_card(db, self.read_fields(only_json=True))
             self.send_json(200, read_card_status(db, card.card_id))
+            return
+        if self.command == 'POST' and path == '/review-lock':
+            payload = self.read_fields(only_json=True)
+            lock = lock_review(db, payload.get('card_id'), payload.get('submission_id'),
+                               payload.get('state'), payload.get('face'),
+                               payload.get('origin_action_id'))
+            self.send_json(200, lock.document())
+            return
+        if self.command == 'POST' and path == '/review-release':
+            payload = self.read_fields(only_json=True)
+            lock = release_review(db, payload.get('card_id'), payload.get('submission_id'))
+            self.send_json(200, lock.document())
             return
         if self.command == 'POST' and path == '/action':
             payload = self.read_fields(only_json=True)
@@ -36,6 +49,7 @@ def serve_desk(db_path, port=8766):
     with database(db_path) as db:
         initialize_cards(db)
         initialize_actions(db)
+        initialize_review_locks(db)
     server = ThreadingHTTPServer(('127.0.0.1', port), DeskRequestHandler)
     server.db_path = db_path
     return server

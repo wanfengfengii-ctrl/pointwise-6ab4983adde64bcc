@@ -150,6 +150,80 @@ class FrozenClassroomProbe(ClassroomTest):
         print("普通交回：卡况=" + returned.data["state"] + "，随后首揭=" + str(reveal.status))
 
 
+class ReviewedClassroomProbe(ClassroomTest):
+    """Real-request demonstration of reviewed hand-in: re-review, lost answer, withdraw."""
+
+    def setUp(self):
+        super().setUp()
+        DeskGate.install(self.link.server)
+
+    def start_reviewed(self):
+        response = self.web_post("/start", {"version_id": self.sample, "mode": "reviewed"}, form=True)
+        self.assertEqual(response.status, 201, response.text)
+        return self.attribute(response, "attempt")
+
+    def preview(self, attempt, fold_id="A"):
+        return self.web_post("/answer/preview", {"attempt_id": attempt, "fold_id": fold_id})
+
+    def confirm(self, attempt, preview_id, submission_id):
+        return self.web_post("/answer", {"attempt_id": attempt, "preview_id": preview_id,
+                                         "submission_id": submission_id})
+
+    def withdraw(self, attempt, submission_id):
+        return self.web_post("/answer/withdraw", {"attempt_id": attempt,
+                                                  "submission_id": submission_id})
+
+    def test_review_required_after_late_reveal(self):
+        attempt = self.start_reviewed()
+        self.arm_card(attempt, "paper")
+        self.clue(attempt, "diagonal", "w1")
+        first = self.preview(attempt)
+        self.action("paper", "desk-yi", face="yi")
+        stale = self.confirm(attempt, first.data["preview_id"], "sub-1")
+        self.assertEqual((stale.status, stale.data["error"]), (409, "review_required"))
+        self.assertEqual(self.report(attempt_id=attempt).status, 404)
+        second = self.preview(attempt)
+        signed = self.confirm(attempt, second.data["preview_id"], "sub-2")
+        report = self.report(attempt_id=attempt).data
+        self.assertEqual(signed.data["state"], "confirmed")
+        print("核对交件·重审：迟到实揭后确认=" + str(stale.status) + "，"
+              "重审答卷提示条数=" + str(len(report["entries"]))
+              + "，最后来源=" + report["entries"][-1]["source"])
+
+    def test_lost_answer_then_withdraw(self):
+        attempt = self.start_reviewed()
+        self.arm_card(attempt, "paper")
+        preview = self.preview(attempt)
+        lost = DeskGate.arm(self.link.server, "POST", "/review-lock",
+                            fields={"submission_id": "sub-1"}, drop_reply=True)
+        first = self.confirm(attempt, preview.data["preview_id"], "sub-1")
+        self.assertTrue(lost.forwarded.is_set())
+        self.assertEqual(first.data["state"], "pending")
+        lookup = self.web_get(f"/answer/status?attempt_id={attempt}&submission_id=sub-1",
+                              as_json=True)
+        self.assertEqual(lookup.data["state"], "pending")
+        withdrawn = self.withdraw(attempt, "sub-1")
+        late = self.confirm(attempt, preview.data["preview_id"], "sub-1")
+        reveal = self.action("paper", "late-first", face="yi")
+        print("核对交件·失答核回：受理后待定=" + first.data["state"]
+              + "，按号查回=" + lookup.data["state"]
+              + "，撤回=" + withdrawn.data["state"]
+              + "，迟到确认=" + late.data["state"]
+              + "，原卡首揭=" + str(reveal.status))
+
+    def test_confirm_wins_blocks_late_reveal(self):
+        attempt = self.start_reviewed()
+        self.arm_card(attempt, "paper")
+        self.clue(attempt, "diagonal", "w1")
+        preview = self.preview(attempt)
+        signed = self.confirm(attempt, preview.data["preview_id"], "sub-1")
+        blocked = self.action("paper", "late", face="yi")
+        refused = self.withdraw(attempt, "sub-1")
+        print("核对交件·确认：终局=" + signed.data["state"]
+              + "，迟到首揭=" + str(blocked.status)
+              + "，撤回=" + str(refused.status))
+
+
 def serve(host, port, directory):
     if host != "127.0.0.1":
         raise ValueError("课堂服务只监听 127.0.0.1")
@@ -172,6 +246,8 @@ def main():
     parser = argparse.ArgumentParser(description="纸艺课堂运行和链路对照")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("frozen")
+    commands.add_parser("reviewed")
+    commands.add_parser("demo")
     launch = commands.add_parser("serve")
     launch.add_argument("--host", default="127.0.0.1")
     launch.add_argument("--port", type=int, default=8765)
@@ -180,7 +256,13 @@ def main():
     if args.command == "serve":
         serve(args.host, args.port, args.data_dir)
         return 0
-    suite = unittest.defaultTestLoader.loadTestsFromTestCase(FrozenClassroomProbe)
+    if args.command == "demo":
+        from tests.test_classroom import ClassroomFlowTests
+        cases = (ClassroomFlowTests, FrozenClassroomProbe, ReviewedClassroomProbe)
+    else:
+        cases = (FrozenClassroomProbe if args.command == "frozen" else ReviewedClassroomProbe,)
+    loader = unittest.defaultTestLoader
+    suite = unittest.TestSuite(loader.loadTestsFromTestCase(case) for case in cases)
     return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
 
 

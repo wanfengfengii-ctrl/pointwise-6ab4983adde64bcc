@@ -18,16 +18,21 @@ class TimelineEntry:
     face: str | None = None
 
 
-def collect_confirmed_timeline(db, attempt_id, desk_url):
+def build_entries(receipts, card, evidence):
     entries = [TimelineEntry('web', 'clue', receipt.receipt_id, receipt.clue_id, receipt.body,
                              receipt.sequence, receipt.request_id)
-               for receipt in list_received_clues(db, attempt_id)]
-    card = find_issued_card(db, attempt_id)
-    evidence = read_card_evidence(db, card, desk_url)
-    if evidence.state == 'revealed':
+               for receipt in receipts]
+    if card is not None and evidence.state == 'revealed':
         clue = card.faces[evidence.face]
         entries.append(TimelineEntry('desk', 'revealed', evidence.origin_action_id, clue['clue_id'],
                                      clue['body'], card_id=card.card_id, face=evidence.face))
-    elif evidence.state == 'returned':
+    elif card is not None and evidence.state == 'returned':
         entries.append(TimelineEntry('desk', 'returned', evidence.origin_action_id, card_id=card.card_id))
-    return evidence.state, tuple(entries)
+    return tuple(entries)
+
+
+def collect_confirmed_timeline(db, attempt_id, desk_url):
+    receipts = list_received_clues(db, attempt_id)
+    card = find_issued_card(db, attempt_id)
+    evidence = read_card_evidence(db, card, desk_url)
+    return evidence.state, build_entries(receipts, card, evidence)

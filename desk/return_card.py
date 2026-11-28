@@ -1,6 +1,7 @@
-from common import identifier, write_transaction
+from common import DomainError, identifier, write_transaction
 from desk.card import get_card, set_terminal
 from desk.outcomes import ActionReceipt, CardStatus, replay_action, save_action
+from desk.review_lock import is_sealed
 
 
 def return_unopened(db, card_id, action_id):
@@ -11,6 +12,8 @@ def return_unopened(db, card_id, action_id):
         if existing is not None:
             return existing
         if card.state == 'open':
+            if is_sealed(db, card_id):
+                raise DomainError('review_locked', '卡片已被核对交件锁定，不能首次交回', 409)
             card = set_terminal(db, card, 'returned', None, action_id)
         body = card.faces[card.face]['body'] if card.state == 'revealed' else None
         return save_action(db, card_id, ActionReceipt(action_id, 'return', None,

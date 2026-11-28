@@ -45,9 +45,16 @@ python3 -B -m web.http_service --db classroom.sqlite3 --port 8765 --desk http://
 | 桌端 `GET /status` | `card_id`，可加原 `action_id` | 卡片当前状态或原动作结果；未知卡或原动作 `404` |
 | 网页 `GET /card` | `attempt_id` | 状态工作页；可用时核实并保存终局出处 |
 | 网页 `POST /clue` | `attempt_id`、`clue_id`、`request_id` | `200` 原执、`202` 待查、`422` 不相容、`409` 冲突或已封存，结果区有 `data-state` |
-| 网页 `POST /answer` | `attempt_id`、`fold_id` | `201` 正式答卷、判定和复盘号；非法折法 `422`，再次交件 `409` |
+| 网页 `POST /answer` | `attempt_id`、`fold_id` | `201` 正式答卷、判定和复盘号；非法折法 `422`，再次交件 `409`。核对练习（`mode=reviewed`）走 `preview_id`、`submission_id`，见 REVIEWED-ANSWERS.md |
 | 网页 `GET /report` | `attempt_id` 或 `report_id` 二选一 | `200` 封存复盘，未提交 `404`；设置 `Accept: application/json` 取得结构化快照 |
+| 网页 `POST /answer/preview` | `attempt_id`、`fold_id` | 核对交件预览：`200` 含 `preview_id`、提示条目；卡况待查 `202 pending` |
+| 网页 `GET /answer/status` | `attempt_id`、`submission_id` | 核对交件按号查询：`200`/`202`，未知 `404` |
+| 网页 `POST /answer/withdraw` | `attempt_id`、`submission_id` | 撤回待定交件或复领撤回结果；已确认 `409` |
+| 桌端 `POST /review-lock` | `card_id`、`submission_id`、`state`（及 `face`/`origin_action_id`） | 核对锁定：`200` 锁定快照，卡况已变或已被别笔锁定 `409` |
+| 桌端 `POST /review-release` | `card_id`、`submission_id` | 撤回时释放核对锁定 |
 
 桌端状态使用 `open`、`revealed`、`returned`。按卡查状态会返回练习号、版号、实际面、实际提示号及终局原动作号。还未确认桌端结果的网页状态显示为 `unknown`，尚未发卡显示为 `unissued`。输入结构错误通常为 `400`，未找到有名资源为 `404`。桌端请求和网页工作人员的 JSON 写接口使用 `error` 字段返回业务错误码。
 
 可先开练，再从 `/issue` 取得描述，原样作为 JSON POST 给 `/load`。例如卡号为 `paper` 时，桌端揭乙提交 `{"card_id":"paper","action_id":"reveal-1","action":"reveal","face":"yi"}` 给 `/action`。关闭网页服务不会影响这个动作。重开后用 `/card` 或新的提示请求核回状态。演示入口执行这一工作流的隔离版本，核对提示正式交付、待查续办和复盘出处。
+
+核对交件模式（`POST /start` 附 `mode=reviewed`）的预览、确认、失答核回与撤回另见 REVIEWED-ANSWERS.md。`python3 -B review_lab.py reviewed` 演示其重审、失答与撤回，`python3 -B review_lab.py demo` 同时运行普通与核对流程。
